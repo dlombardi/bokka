@@ -1,11 +1,13 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { JobsService } from './jobs.service';
 import { PrismaService } from '../config/prisma.service';
+import { QueueService } from '../queue/queue.service';
 import { JobStatus, PolicyType } from '@prisma/client';
 
 describe('JobsService', () => {
   let service: JobsService;
   let prismaService: PrismaService;
+  let queueService: QueueService;
 
   const mockJob = {
     id: 'job-123',
@@ -43,11 +45,22 @@ describe('JobsService', () => {
             },
           },
         },
+        {
+          provide: QueueService,
+          useValue: {
+            publish: jest.fn().mockResolvedValue({
+              success: true,
+              degraded: false,
+              messageId: '1234567890-0',
+            }),
+          },
+        },
       ],
     }).compile();
 
     service = module.get<JobsService>(JobsService);
     prismaService = module.get<PrismaService>(PrismaService);
+    queueService = module.get<QueueService>(QueueService);
   });
 
   describe('createJob', () => {
@@ -123,6 +136,42 @@ describe('JobsService', () => {
       expect(prismaService.job.findUnique).toHaveBeenCalled();
       expect(prismaService.job.create).toHaveBeenCalled();
       expect(result.id).toBe('job-123');
+    });
+
+    it('should publish job to queue after creation', async () => {
+      const createJobDto = {
+        task: 'Test task',
+        payload: { test: 'data' },
+      };
+
+      await service.createJob('tenant-123', createJobDto);
+
+      expect(queueService.publish).toHaveBeenCalledWith({
+        jobId: 'job-123',
+        tenantId: 'tenant-123',
+        task: 'Test task',
+        priority: 0,
+        enqueuedAt: mockJob.createdAt.toISOString(),
+      });
+    });
+
+    it('should handle queue publish failure gracefully', async () => {
+      (queueService.publish as jest.Mock).mockResolvedValueOnce({
+        success: true,
+        degraded: true,
+        error: new Error('Redis unavailable'),
+      });
+
+      const createJobDto = {
+        task: 'Test task',
+        payload: { test: 'data' },
+      };
+
+      // Should not throw even if queue fails
+      const result = await service.createJob('tenant-123', createJobDto);
+
+      expect(result.id).toBe('job-123');
+      expect(queueService.publish).toHaveBeenCalled();
     });
   });
 

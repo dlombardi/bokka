@@ -1,5 +1,6 @@
 import { Injectable, Logger, ConflictException } from '@nestjs/common';
 import { PrismaService } from '../config/prisma.service';
+import { QueueService } from '../queue/queue.service';
 import { CreateJobDto } from './dto/create-job.dto';
 import { JobResponseDto, toJobResponseDto } from './dto/job-response.dto';
 import { JobStatus, PolicyType } from '.prisma/client';
@@ -14,12 +15,16 @@ import type { Job } from '.prisma/client';
  * - Validate job creation requests
  * - Manage job lifecycle and state transitions
  * - Handle policy configuration
+ * - Publish jobs to Redis Stream for processing
  */
 @Injectable()
 export class JobsService {
   private readonly logger = new Logger(JobsService.name);
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly queueService: QueueService,
+  ) {}
 
   /**
    * Create a new job with idempotency support
@@ -94,7 +99,47 @@ export class JobsService {
 
     this.logger.log(`Job created successfully: ${job.id}`);
 
+    // Publish to Redis Stream (best-effort, fails gracefully if Redis unavailable)
+    await this.publishJobToQueue(job);
+
     return toJobResponseDto(job);
+  }
+
+  /**
+   * Publish job to Redis Stream for processing
+   *
+   * This is best-effort - if Redis fails, the job is still in DB
+   * and will be picked up by polling fallback (future implementation)
+   *
+   * @param job - The job to publish
+   */
+  private async publishJobToQueue(job: Job): Promise<void> {
+    try {
+      const result = await this.queueService.publish({
+        jobId: job.id,
+        tenantId: job.tenantId,
+        task: job.task,
+        priority: job.priority,
+        enqueuedAt: job.createdAt.toISOString(),
+      });
+
+      if (result.degraded) {
+        this.logger.warn(
+          `Job ${job.id} published in degraded mode (Redis unavailable)`,
+        );
+      } else {
+        this.logger.log(
+          `Job ${job.id} published to Redis Stream: ${result.messageId}`,
+        );
+      }
+    } catch (error) {
+      // This should never happen (QueueService catches all errors),
+      // but log defensively just in case
+      this.logger.error(
+        `Unexpected error publishing job ${job.id} to queue:`,
+        error,
+      );
+    }
   }
 
   /**
