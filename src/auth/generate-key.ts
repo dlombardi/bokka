@@ -1,4 +1,4 @@
-#!/usr/bin/env bun
+#!/usr/bin/env node
 
 /**
  * API Key Generation Utility
@@ -6,12 +6,12 @@
  * Command-line tool to generate API keys for tenants.
  *
  * Usage:
- *   bun src/auth/generate-key.ts <tenant-id> [name] [description]
+ *   ts-node src/auth/generate-key.ts <tenant-id> [name] [description]
  *
  * Examples:
- *   bun src/auth/generate-key.ts test-tenant-1
- *   bun src/auth/generate-key.ts test-tenant-1 "Production Key"
- *   bun src/auth/generate-key.ts test-tenant-1 "Dev Key" "For local development"
+ *   ts-node src/auth/generate-key.ts test-tenant-1
+ *   ts-node src/auth/generate-key.ts test-tenant-1 "Production Key"
+ *   ts-node src/auth/generate-key.ts test-tenant-1 "Dev Key" "For local development"
  *
  * Output:
  *   Displays the generated API key (SAVE THIS - it won't be shown again!)
@@ -20,17 +20,16 @@
 
 import { PrismaClient } from '@prisma/client';
 import { ApiKeyService } from './api-key.service';
-import { PrismaService } from '../config/prisma.service';
 
 // Parse command-line arguments
 const args = process.argv.slice(2);
 
 if (args.length < 1) {
-  console.error('❌ Usage: bun src/auth/generate-key.ts <tenant-id> [name] [description]');
+  console.error('❌ Usage: ts-node src/auth/generate-key.ts <tenant-id> [name] [description]');
   console.error('\nExamples:');
-  console.error('  bun src/auth/generate-key.ts test-tenant-1');
-  console.error('  bun src/auth/generate-key.ts test-tenant-1 "Production Key"');
-  console.error('  bun src/auth/generate-key.ts test-tenant-1 "Dev Key" "For local development"');
+  console.error('  ts-node src/auth/generate-key.ts test-tenant-1');
+  console.error('  ts-node src/auth/generate-key.ts test-tenant-1 "Production Key"');
+  console.error('  ts-node src/auth/generate-key.ts test-tenant-1 "Dev Key" "For local development"');
   process.exit(1);
 }
 
@@ -41,8 +40,9 @@ async function main() {
 
   // Initialize Prisma and service
   const prisma = new PrismaClient();
-  const prismaService = new PrismaService();
-  const apiKeyService = new ApiKeyService(prismaService);
+  // Cast PrismaClient to any to satisfy ApiKeyService's PrismaService requirement
+  // In a standalone script, we don't have access to NestJS's ConfigService
+  const apiKeyService = new ApiKeyService(prisma as any);
 
   try {
     // Verify tenant exists
@@ -69,7 +69,7 @@ async function main() {
 
     // Generate the API key
     console.log('\nGenerating API key...');
-    const result = await apiKeyService.generateApiKey(tenantId, name, description);
+    const result = await apiKeyService.generateApiKey(tenantId!, name, description);
 
     // Display the results
     console.log('\n✅ API Key Generated Successfully!\n');

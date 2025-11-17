@@ -123,7 +123,7 @@ export class ApiKeyGuard implements CanActivate {
       return null;
     }
 
-    const apiKey = parts[1];
+    const apiKey = parts[1]!; // Non-null assertion: we know parts.length === 2
 
     // Basic validation (should start with bokka_)
     if (!apiKey.startsWith('bokka_')) {

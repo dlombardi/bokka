@@ -160,9 +160,10 @@ export class ApiKeyService {
 
       return apiKey.tenant;
     } catch (error) {
+      const err = error as Error;
       this.logger.error(
-        `Error validating API key: ${error.message}`,
-        error.stack,
+        `Error validating API key: ${err.message}`,
+        err.stack,
       );
       return null;
     }
@@ -187,7 +188,8 @@ export class ApiKeyService {
       this.logger.log(`Revoked API key: ${keyId}`);
       return true;
     } catch (error) {
-      this.logger.error(`Failed to revoke API key ${keyId}: ${error.message}`);
+      const err = error as Error;
+      this.logger.error(`Failed to revoke API key ${keyId}: ${err.message}`);
       return false;
     }
   }
