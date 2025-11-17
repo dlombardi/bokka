@@ -1,0 +1,311 @@
+// Bokka Job Processing System - Database Schema
+// PostgreSQL with Prisma ORM
+// Designed for multi-tenant AI job processing with cost tracking
+
+generator client {
+  provider = "prisma-client-js"
+  // Enable full-text search for PostgreSQL
+  previewFeatures = ["fullTextSearch", "fullTextIndex"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+  // Neon connection pooling support
+  directUrl = env("DIRECT_URL")
+}
+
+// ============================================================================
+// CORE ENUMS
+// ============================================================================
+
+// Job lifecycle states
+// Using enum for type safety and database constraints
+enum JobStatus {
+  PENDING      // Job created, waiting to be picked up
+  RUNNING      // Job is currently executing
+  COMPLETED    // Job finished successfully
+  FAILED       // Job failed and won't retry
+  CANCELLED    // Job was manually cancelled
+  RETRYING     // Job failed but will retry
+  PAUSED       // Job execution paused (manual intervention)
+}
+
+// Execution policy types
+// Defines how jobs should be executed and retried
+enum PolicyType {
+  IMMEDIATE    // Execute as soon as possible
+  SCHEDULED    // Execute at specific time
+  RATE_LIMITED // Execute with rate limiting
+  BATCH        // Execute as part of batch processing
+}
+
+// Attempt outcome for granular tracking
+enum AttemptOutcome {
+  SUCCESS           // Attempt completed successfully
+  FAILURE_TRANSIENT // Failed but can retry (network error, rate limit)
+  FAILURE_PERMANENT // Failed and should not retry (invalid input)
+  TIMEOUT           // Attempt exceeded time limit
+  CANCELLED         // Attempt was cancelled
+  RATE_LIMITED      // Hit rate limit, will retry
+}
+
+// AI model providers
+enum ModelProvider {
+  OPENAI
+  ANTHROPIC
+  GOOGLE
+  MISTRAL
+  COHERE
+  CUSTOM
+}
+
+// ============================================================================
+// TENANTS - Multi-tenancy root entity
+// ============================================================================
+
+model Tenant {
+  id               String   @id @default(cuid())
+  name             String   // Organization or user name
+
+  // Cost management
+  dailyBudgetUsd   Decimal  @map("daily_budget_usd") @db.Decimal(10, 4) // Max $999,999.9999/day
+  currentSpendUsd  Decimal  @map("current_spend_usd") @db.Decimal(10, 4) @default(0)
+  spendResetAt     DateTime @map("spend_reset_at")
+
+  // Tenant status and limits
+  isActive         Boolean  @default(true) @map("is_active")
+  maxConcurrentJobs Int     @default(10) @map("max_concurrent_jobs")
+
+  // Audit fields
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  // Relationships
+  jobs             Job[]
+
+  @@index([isActive]) // Fast filtering of active tenants
+  @@map("tenants")
+}
+
+// ============================================================================
+// JOBS - Core job entity
+// ============================================================================
+
+model Job {
+  id               String     @id @default(cuid())
+
+  // Multi-tenancy
+  tenantId         String     @map("tenant_id")
+  tenant           Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  // Job definition
+  task             String     // Human-readable task description
+  payload          Json       // Arbitrary job data (inputs, configuration)
+
+  // Execution policy
+  policyType       PolicyType @map("policy_type") @default(IMMEDIATE)
+  policyConfig     Json?      @map("policy_config") // Policy-specific configuration
+
+  // Retry configuration
+  maxAttempts      Int        @default(3) @map("max_attempts")
+  retryBackoffMs   Int        @default(1000) @map("retry_backoff_ms") // Base backoff in milliseconds
+
+  // Job state
+  status           JobStatus  @default(PENDING)
+  currentAttempt   Int        @default(0) @map("current_attempt")
+
+  // Scheduling
+  scheduledFor     DateTime?  @map("scheduled_for") // When job should run (for SCHEDULED policy)
+  startedAt        DateTime?  @map("started_at")
+  completedAt      DateTime?  @map("completed_at")
+
+  // Results
+  result           Json?      // Job output/result data
+  finalError       String?    @map("final_error") @db.Text // Error message if failed
+
+  // Idempotency
+  idempotencyKey   String?    @map("idempotency_key")
+
+  // Metadata
+  tags             String[]   @default([]) // For categorization and filtering
+  priority         Int        @default(0)  // Higher number = higher priority
+
+  // Audit fields
+  createdAt        DateTime   @default(now()) @map("created_at")
+  updatedAt        DateTime   @updatedAt @map("updated_at")
+
+  // Relationships
+  attempts         JobAttempt[]
+
+  // ========================================================================
+  // INDEXES - Critical for performance
+  // ========================================================================
+
+  // Primary query patterns:
+  // 1. Find pending jobs for tenant (job polling)
+  @@index([tenantId, status, scheduledFor(sort: Asc)], name: "idx_job_tenant_status_schedule")
+
+  // 2. Idempotency check (must be very fast)
+  @@unique([tenantId, idempotencyKey], name: "idx_job_idempotency")
+
+  // 3. Priority queue for job scheduling
+  @@index([status, priority(sort: Desc), createdAt(sort: Asc)], name: "idx_job_priority_queue")
+
+  // 4. Job status monitoring and filtering
+  @@index([status, createdAt(sort: Desc)], name: "idx_job_status_created")
+
+  // 5. Tag-based filtering (for categorization)
+  @@index([tags], type: Gin, name: "idx_job_tags")
+
+  // 6. Scheduled job lookup
+  @@index([scheduledFor(sort: Asc)], name: "idx_job_scheduled", where: "scheduled_for IS NOT NULL")
+
+  @@map("jobs")
+}
+
+// ============================================================================
+// JOB ATTEMPTS - Individual execution attempts with cost tracking
+// ============================================================================
+
+model JobAttempt {
+  id               String         @id @default(cuid())
+
+  // Job relationship
+  jobId            String         @map("job_id")
+  job              Job            @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  // Attempt tracking
+  attemptNumber    Int            @map("attempt_number") // Sequential: 1, 2, 3...
+
+  // AI model details
+  model            String         // e.g., "gpt-4-turbo-2024-04-09"
+  provider         ModelProvider
+
+  // Token consumption
+  tokensPrompt     Int            @default(0) @map("tokens_prompt")
+  tokensCompletion Int            @default(0) @map("tokens_completion")
+  totalTokens      Int            @default(0) @map("total_tokens") // Computed: prompt + completion
+
+  // Cost tracking
+  costUsd          Decimal        @map("cost_usd") @db.Decimal(10, 6) // Up to $9,999.999999
+
+  // Performance metrics
+  latencyMs        Int            @map("latency_ms") // Execution time
+
+  // Outcome
+  outcome          AttemptOutcome
+  error            String?        @db.Text // Error details if failed
+  stackTrace       String?        @map("stack_trace") @db.Text // For debugging
+
+  // Response data
+  response         Json?          // AI model response (for auditing)
+
+  // Execution context
+  workerId         String?        @map("worker_id") // Which worker processed this
+  region           String?        // Data center region (for latency analysis)
+
+  // Timestamps
+  startedAt        DateTime       @map("started_at")
+  completedAt      DateTime       @map("completed_at")
+  createdAt        DateTime       @default(now()) @map("created_at")
+
+  // ========================================================================
+  // INDEXES - For analytics and cost tracking
+  // ========================================================================
+
+  // Primary query patterns:
+  // 1. Get all attempts for a job (ordered by attempt number)
+  @@index([jobId, attemptNumber(sort: Asc)], name: "idx_attempt_job_number")
+
+  // 2. Cost analysis by tenant (join through job)
+  @@index([createdAt(sort: Desc)], name: "idx_attempt_created")
+
+  // 3. Model usage analytics
+  @@index([model, provider, createdAt(sort: Desc)], name: "idx_attempt_model_analytics")
+
+  // 4. Outcome analysis (success rate, error patterns)
+  @@index([outcome, createdAt(sort: Desc)], name: "idx_attempt_outcome")
+
+  // 5. Performance monitoring (latency tracking)
+  @@index([latencyMs(sort: Desc)], name: "idx_attempt_latency")
+
+  // Unique constraint: one attempt number per job
+  @@unique([jobId, attemptNumber], name: "uq_job_attempt_number")
+
+  @@map("job_attempts")
+}
+
+// ============================================================================
+// PRICE BOOK - Temporal pricing data
+// ============================================================================
+
+model PriceBookEntry {
+  id                String        @id @default(cuid())
+
+  // Model identification
+  modelName         String        @map("model_name") // e.g., "gpt-4-turbo"
+  provider          ModelProvider
+
+  // Pricing (per 1000 tokens)
+  inputCostPer1k    Decimal       @map("input_cost_per_1k") @db.Decimal(10, 6)
+  outputCostPer1k   Decimal       @map("output_cost_per_1k") @db.Decimal(10, 6)
+
+  // Temporal validity (for pricing changes over time)
+  effectiveFrom     DateTime      @map("effective_from")
+  effectiveUntil    DateTime?     @map("effective_until") // NULL = current pricing
+
+  // Metadata
+  notes             String?       @db.Text // Pricing tier, special notes
+
+  // Audit fields
+  createdAt         DateTime      @default(now()) @map("created_at")
+  updatedAt         DateTime      @updatedAt @map("updated_at")
+
+  // ========================================================================
+  // INDEXES - For temporal price lookups
+  // ========================================================================
+
+  // Primary query pattern: Find current price for model
+  // SELECT * FROM price_book WHERE model_name = ? AND provider = ?
+  //   AND effective_from <= NOW() AND (effective_until IS NULL OR effective_until > NOW())
+  @@index([modelName, provider, effectiveFrom(sort: Desc)], name: "idx_price_temporal_lookup")
+
+  // Ensure only one active price per model at any time
+  @@index([modelName, provider, effectiveUntil], name: "idx_price_active")
+
+  @@map("price_book_entries")
+}
+
+// ============================================================================
+// VIEWS (Implemented as Prisma raw queries in application code)
+// ============================================================================
+
+// -- Tenant Cost Summary (Daily)
+// CREATE VIEW tenant_cost_summary AS
+// SELECT
+//   t.id as tenant_id,
+//   t.name as tenant_name,
+//   DATE(ja.created_at) as date,
+//   COUNT(DISTINCT j.id) as total_jobs,
+//   COUNT(ja.id) as total_attempts,
+//   SUM(ja.cost_usd) as total_cost_usd,
+//   AVG(ja.latency_ms) as avg_latency_ms,
+//   SUM(CASE WHEN ja.outcome = 'SUCCESS' THEN 1 ELSE 0 END) as successful_attempts
+// FROM tenants t
+// JOIN jobs j ON j.tenant_id = t.id
+// JOIN job_attempts ja ON ja.job_id = j.id
+// GROUP BY t.id, t.name, DATE(ja.created_at);
+
+// -- Job Success Rate
+// CREATE VIEW job_success_rate AS
+// SELECT
+//   j.id as job_id,
+//   j.task,
+//   j.status,
+//   COUNT(ja.id) as total_attempts,
+//   SUM(CASE WHEN ja.outcome = 'SUCCESS' THEN 1 ELSE 0 END) as successful_attempts,
+//   (SUM(CASE WHEN ja.outcome = 'SUCCESS' THEN 1 ELSE 0 END)::float / COUNT(ja.id)) as success_rate
+// FROM jobs j
+// JOIN job_attempts ja ON ja.job_id = j.id
+// GROUP BY j.id, j.task, j.status;
