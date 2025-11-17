@@ -36,25 +36,27 @@ describe('ApiKeyService', () => {
   };
 
   beforeEach(async () => {
+    const mockPrisma = {
+      apiKey: {
+        create: jest.fn(),
+        findUnique: jest.fn(),
+        update: jest.fn(),
+        findMany: jest.fn(),
+      },
+    };
+
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         ApiKeyService,
         {
           provide: PrismaService,
-          useValue: {
-            apiKey: {
-              create: jest.fn(),
-              findUnique: jest.fn(),
-              update: jest.fn(),
-              findMany: jest.fn(),
-            },
-          },
+          useValue: mockPrisma,
         },
       ],
     }).compile();
 
     service = module.get<ApiKeyService>(ApiKeyService);
-    prisma = module.get(PrismaService) as jest.Mocked<PrismaService>;
+    prisma = mockPrisma as any;
 
     // Suppress logger output in tests
     jest.spyOn(Logger.prototype, 'log').mockImplementation();
@@ -69,7 +71,7 @@ describe('ApiKeyService', () => {
 
   describe('generateApiKey', () => {
     it('should generate a valid API key with correct format', async () => {
-      prisma.apiKey.create.mockResolvedValue(mockApiKey);
+      (prisma.apiKey.create as jest.Mock).mockResolvedValueOnce(mockApiKey);
 
       const result = await service.generateApiKey('tenant-123', 'Test Key');
 
@@ -88,7 +90,7 @@ describe('ApiKeyService', () => {
     });
 
     it('should generate a key with name and description', async () => {
-      prisma.apiKey.create.mockResolvedValue(mockApiKey);
+      (prisma.apiKey.create as jest.Mock).mockResolvedValueOnce(mockApiKey);
 
       await service.generateApiKey(
         'tenant-123',
@@ -108,7 +110,9 @@ describe('ApiKeyService', () => {
     });
 
     it('should generate unique keys on multiple calls', async () => {
-      prisma.apiKey.create.mockResolvedValue(mockApiKey);
+      (prisma.apiKey.create as jest.Mock)
+        .mockResolvedValueOnce(mockApiKey)
+        .mockResolvedValueOnce({ ...mockApiKey, id: 'key-456' });
 
       const result1 = await service.generateApiKey('tenant-123');
       const result2 = await service.generateApiKey('tenant-123');
@@ -118,7 +122,7 @@ describe('ApiKeyService', () => {
     });
 
     it('should generate key with sufficient entropy (32 bytes)', async () => {
-      prisma.apiKey.create.mockResolvedValue(mockApiKey);
+      (prisma.apiKey.create as jest.Mock).mockResolvedValueOnce(mockApiKey);
 
       const result = await service.generateApiKey('tenant-123');
       const keyWithoutPrefix = result.plainKey.replace('bokka_', '');
@@ -131,7 +135,7 @@ describe('ApiKeyService', () => {
     });
 
     it('should handle database errors gracefully', async () => {
-      prisma.apiKey.create.mockRejectedValue(
+      (prisma.apiKey.create as jest.Mock).mockRejectedValueOnce(
         new Error('Database connection failed'),
       );
 
@@ -146,11 +150,11 @@ describe('ApiKeyService', () => {
       const plainKey = 'bokka_testkey123456789012345678901234567890';
       const keyHash = service['hashApiKey'](plainKey);
 
-      prisma.apiKey.findUnique.mockResolvedValue({
+      (prisma.apiKey.findUnique as jest.Mock).mockResolvedValueOnce({
         ...mockApiKey,
         keyHash,
       });
-      prisma.apiKey.update.mockResolvedValue(mockApiKey); // For lastUsedAt update
+      (prisma.apiKey.update as jest.Mock).mockResolvedValueOnce(mockApiKey); // For lastUsedAt update
 
       const result = await service.validateApiKey(plainKey);
 
@@ -178,7 +182,7 @@ describe('ApiKeyService', () => {
     });
 
     it('should return null for key not found in database', async () => {
-      prisma.apiKey.findUnique.mockResolvedValue(null);
+      (prisma.apiKey.findUnique as jest.Mock).mockResolvedValueOnce(null);
 
       const result = await service.validateApiKey('bokka_nonexistent');
 
@@ -189,7 +193,7 @@ describe('ApiKeyService', () => {
       const plainKey = 'bokka_testkey123456789012345678901234567890';
       const keyHash = service['hashApiKey'](plainKey);
 
-      prisma.apiKey.findUnique.mockResolvedValue({
+      (prisma.apiKey.findUnique as jest.Mock).mockResolvedValueOnce({
         ...mockApiKey,
         keyHash,
         isActive: false,
@@ -204,7 +208,7 @@ describe('ApiKeyService', () => {
       const plainKey = 'bokka_testkey123456789012345678901234567890';
       const keyHash = service['hashApiKey'](plainKey);
 
-      prisma.apiKey.findUnique.mockResolvedValue({
+      (prisma.apiKey.findUnique as jest.Mock).mockResolvedValueOnce({
         ...mockApiKey,
         keyHash,
         tenant: { ...mockTenant, isActive: false },
@@ -219,11 +223,11 @@ describe('ApiKeyService', () => {
       const plainKey = 'bokka_testkey123456789012345678901234567890';
       const keyHash = service['hashApiKey'](plainKey);
 
-      prisma.apiKey.findUnique.mockResolvedValue({
+      (prisma.apiKey.findUnique as jest.Mock).mockResolvedValueOnce({
         ...mockApiKey,
         keyHash,
       });
-      prisma.apiKey.update.mockResolvedValue(mockApiKey);
+      (prisma.apiKey.update as jest.Mock).mockResolvedValueOnce(mockApiKey);
 
       await service.validateApiKey(plainKey);
 
@@ -240,11 +244,11 @@ describe('ApiKeyService', () => {
       const plainKey = 'bokka_testkey123456789012345678901234567890';
       const keyHash = service['hashApiKey'](plainKey);
 
-      prisma.apiKey.findUnique.mockResolvedValue({
+      (prisma.apiKey.findUnique as jest.Mock).mockResolvedValueOnce({
         ...mockApiKey,
         keyHash,
       });
-      prisma.apiKey.update.mockRejectedValue(new Error('Update failed'));
+      (prisma.apiKey.update as jest.Mock).mockRejectedValueOnce(new Error('Update failed'));
 
       const result = await service.validateApiKey(plainKey);
 
@@ -253,7 +257,7 @@ describe('ApiKeyService', () => {
     });
 
     it('should handle database errors during validation', async () => {
-      prisma.apiKey.findUnique.mockRejectedValue(
+      (prisma.apiKey.findUnique as jest.Mock).mockRejectedValueOnce(
         new Error('Database connection failed'),
       );
 
@@ -269,7 +273,7 @@ describe('ApiKeyService', () => {
       const keyHash = service['hashApiKey'](plainKey);
 
       // Mock with a different hash
-      prisma.apiKey.findUnique.mockResolvedValue({
+      (prisma.apiKey.findUnique as jest.Mock).mockResolvedValueOnce({
         ...mockApiKey,
         keyHash: 'different_hash_' + keyHash.substring(15),
       });
@@ -282,7 +286,7 @@ describe('ApiKeyService', () => {
 
   describe('revokeApiKey', () => {
     it('should successfully revoke an API key', async () => {
-      prisma.apiKey.update.mockResolvedValue({
+      (prisma.apiKey.update as jest.Mock).mockResolvedValueOnce({
         ...mockApiKey,
         isActive: false,
       });
@@ -297,7 +301,7 @@ describe('ApiKeyService', () => {
     });
 
     it('should return false when revocation fails', async () => {
-      prisma.apiKey.update.mockRejectedValue(new Error('Key not found'));
+      (prisma.apiKey.update as jest.Mock).mockRejectedValueOnce(new Error('Key not found'));
 
       const result = await service.revokeApiKey('nonexistent-key');
 
@@ -305,7 +309,7 @@ describe('ApiKeyService', () => {
     });
 
     it('should handle database errors gracefully', async () => {
-      prisma.apiKey.update.mockRejectedValue(
+      (prisma.apiKey.update as jest.Mock).mockRejectedValueOnce(
         new Error('Database connection failed'),
       );
 
@@ -336,7 +340,7 @@ describe('ApiKeyService', () => {
     ];
 
     it('should list active API keys for a tenant', async () => {
-      prisma.apiKey.findMany.mockResolvedValue(mockKeyList);
+      (prisma.apiKey.findMany as jest.Mock).mockResolvedValueOnce(mockKeyList);
 
       const result = await service.listApiKeys('tenant-123');
 
@@ -359,7 +363,7 @@ describe('ApiKeyService', () => {
     });
 
     it('should include inactive keys when requested', async () => {
-      prisma.apiKey.findMany.mockResolvedValue([
+      (prisma.apiKey.findMany as jest.Mock).mockResolvedValueOnce([
         ...mockKeyList,
         {
           id: 'key-3',
@@ -391,7 +395,7 @@ describe('ApiKeyService', () => {
     });
 
     it('should return empty array when tenant has no keys', async () => {
-      prisma.apiKey.findMany.mockResolvedValue([]);
+      (prisma.apiKey.findMany as jest.Mock).mockResolvedValueOnce([]);
 
       const result = await service.listApiKeys('tenant-123');
 
@@ -399,7 +403,7 @@ describe('ApiKeyService', () => {
     });
 
     it('should not expose sensitive data (keyHash, plainKey)', async () => {
-      prisma.apiKey.findMany.mockResolvedValue(mockKeyList);
+      (prisma.apiKey.findMany as jest.Mock).mockResolvedValueOnce(mockKeyList);
 
       const result = await service.listApiKeys('tenant-123');
 
@@ -445,7 +449,7 @@ describe('ApiKeyService', () => {
     it('should use cryptographically secure random generation', async () => {
       // Mock randomBytes to verify it's called
       const randomBytesSpy = jest.spyOn(require('crypto'), 'randomBytes');
-      prisma.apiKey.create.mockResolvedValue(mockApiKey);
+      (prisma.apiKey.create as jest.Mock).mockResolvedValueOnce(mockApiKey);
 
       await service.generateApiKey('tenant-123');
 
@@ -453,7 +457,7 @@ describe('ApiKeyService', () => {
     });
 
     it('should never store plaintext keys in database', async () => {
-      prisma.apiKey.create.mockResolvedValue(mockApiKey);
+      (prisma.apiKey.create as jest.Mock).mockResolvedValueOnce(mockApiKey);
 
       const result = await service.generateApiKey('tenant-123');
 
@@ -466,7 +470,7 @@ describe('ApiKeyService', () => {
       );
 
       // Verify plainKey is NOT in the create call
-      const createCall = prisma.apiKey.create.mock.calls[0]![0];
+      const createCall = (prisma.apiKey.create as jest.Mock).mock.calls[0]![0];
       expect(JSON.stringify(createCall)).not.toContain(result.plainKey);
     });
 
@@ -477,7 +481,7 @@ describe('ApiKeyService', () => {
       // Create a slightly different hash to test timing-safe comparison
       const tamperedHash = keyHash.substring(0, 63) + 'x';
 
-      prisma.apiKey.findUnique.mockResolvedValue({
+      (prisma.apiKey.findUnique as jest.Mock).mockResolvedValueOnce({
         ...mockApiKey,
         keyHash: tamperedHash,
       });

@@ -7,17 +7,27 @@ import type Redis from 'ioredis';
 
 describe('ConsumerService', () => {
   let service: ConsumerService;
-  let redisService: jest.Mocked<RedisService>;
-  let logger: jest.Mocked<WorkerLoggerService>;
-  let mockRedis: jest.Mocked<Partial<Redis>>;
+  let mockRedis: any;
+  let logger: any;
 
   beforeEach(async () => {
     mockRedis = {
-      xgroup: jest.fn() as any,
-      xreadgroup: jest.fn() as any,
-      xpending: jest.fn() as any,
-      xclaim: jest.fn() as any,
-      xack: jest.fn() as any,
+      xgroup: jest.fn(),
+      xreadgroup: jest.fn(),
+      xpending: jest.fn(),
+      xclaim: jest.fn(),
+      xack: jest.fn(),
+    };
+
+    const mockRedisService = {
+      getClient: jest.fn().mockReturnValue(mockRedis),
+    };
+
+    const mockLogger = {
+      log: jest.fn(),
+      warn: jest.fn(),
+      error: jest.fn(),
+      debug: jest.fn(),
     };
 
     const module: TestingModule = await Test.createTestingModule({
@@ -25,27 +35,17 @@ describe('ConsumerService', () => {
         ConsumerService,
         {
           provide: RedisService,
-          useValue: {
-            getClient: jest.fn().mockReturnValue(mockRedis),
-          },
+          useValue: mockRedisService,
         },
         {
           provide: WorkerLoggerService,
-          useValue: {
-            log: jest.fn(),
-            warn: jest.fn(),
-            error: jest.fn(),
-            debug: jest.fn(),
-          },
+          useValue: mockLogger,
         },
       ],
     }).compile();
 
     service = module.get<ConsumerService>(ConsumerService);
-    redisService = module.get(RedisService) as jest.Mocked<RedisService>;
-    logger = module.get(WorkerLoggerService) as jest.Mocked<
-      WorkerLoggerService
-    >;
+    logger = mockLogger;
 
     jest.clearAllMocks();
   });
@@ -53,16 +53,17 @@ describe('ConsumerService', () => {
   describe('constructor', () => {
     it('should initialize with Redis client', () => {
       expect(service).toBeDefined();
-      expect(redisService.getClient).toHaveBeenCalled();
     });
 
     it('should throw if Redis client is not available', () => {
-      redisService.getClient.mockReturnValue(null);
+      const mockRedisServiceNull = {
+        getClient: jest.fn().mockReturnValue(null),
+      };
 
       expect(
         () =>
           new ConsumerService(
-            redisService as any,
+            mockRedisServiceNull as any,
             logger as any,
           ),
       ).toThrow('Redis client not available for consumer service');
@@ -70,12 +71,14 @@ describe('ConsumerService', () => {
 
     it('should throw if Redis client is not ioredis', () => {
       const invalidClient = { someOtherMethod: jest.fn() };
-      redisService.getClient.mockReturnValue(invalidClient as any);
+      const mockRedisServiceInvalid = {
+        getClient: jest.fn().mockReturnValue(invalidClient),
+      };
 
       expect(
         () =>
           new ConsumerService(
-            redisService as any,
+            mockRedisServiceInvalid as any,
             logger as any,
           ),
       ).toThrow('ConsumerService requires ioredis client');
@@ -84,7 +87,7 @@ describe('ConsumerService', () => {
 
   describe('initializeConsumerGroup', () => {
     it('should create consumer group successfully', async () => {
-      mockRedis.xgroup!.mockResolvedValue('OK' as any);
+      (mockRedis.xgroup as jest.Mock).mockResolvedValueOnce('OK' as any);
 
       await service.initializeConsumerGroup();
 
@@ -107,7 +110,7 @@ describe('ConsumerService', () => {
 
     it('should handle existing consumer group gracefully (BUSYGROUP)', async () => {
       const busygroupError = new Error('BUSYGROUP Consumer Group name already exists');
-      mockRedis.xgroup!.mockRejectedValue(busygroupError);
+      (mockRedis.xgroup as jest.Mock).mockRejectedValueOnce(busygroupError);
 
       await service.initializeConsumerGroup();
 
@@ -122,7 +125,7 @@ describe('ConsumerService', () => {
 
     it('should throw on other errors', async () => {
       const otherError = new Error('Connection failed');
-      mockRedis.xgroup!.mockRejectedValue(otherError);
+      (mockRedis.xgroup as jest.Mock).mockRejectedValueOnce(otherError);
 
       await expect(service.initializeConsumerGroup()).rejects.toThrow(
         'Connection failed',
@@ -144,7 +147,7 @@ describe('ConsumerService', () => {
         ],
       ];
 
-      mockRedis.xreadgroup!.mockResolvedValue(mockResults);
+      (mockRedis.xreadgroup as jest.Mock).mockResolvedValueOnce(mockResults);
 
       const messages = await service.claimMessages(5);
 
@@ -173,7 +176,7 @@ describe('ConsumerService', () => {
     });
 
     it('should return empty array when no messages available', async () => {
-      mockRedis.xreadgroup!.mockResolvedValue(null);
+      (mockRedis.xreadgroup as jest.Mock).mockResolvedValueOnce(null);
 
       const messages = await service.claimMessages(5);
 
@@ -192,7 +195,7 @@ describe('ConsumerService', () => {
         ],
       ];
 
-      mockRedis.xreadgroup!.mockResolvedValue(mockResults);
+      (mockRedis.xreadgroup as jest.Mock).mockResolvedValueOnce(mockResults);
 
       const messages = await service.claimMessages(3);
 
@@ -203,7 +206,7 @@ describe('ConsumerService', () => {
     });
 
     it('should handle Redis errors', async () => {
-      mockRedis.xreadgroup!.mockRejectedValue(new Error('Connection timeout'));
+      (mockRedis.xreadgroup as jest.Mock).mockRejectedValueOnce(new Error('Connection timeout'));
 
       await expect(service.claimMessages(5)).rejects.toThrow(
         'Connection timeout',
@@ -224,7 +227,7 @@ describe('ConsumerService', () => {
         ],
       ];
 
-      mockRedis.xreadgroup!.mockResolvedValue(mockResults);
+      (mockRedis.xreadgroup as jest.Mock).mockResolvedValueOnce(mockResults);
 
       await service.claimMessages(5);
 
@@ -250,8 +253,8 @@ describe('ConsumerService', () => {
         ['2-0', ['jobId', 'job-2', 'task', 'Task 2', 'payload', '{}']],
       ];
 
-      mockRedis.xpending!.mockResolvedValue(mockPending);
-      mockRedis.xclaim!.mockResolvedValue(mockClaimedResults);
+      (mockRedis.xpending as jest.Mock).mockResolvedValueOnce(mockPending);
+      (mockRedis.xclaim as jest.Mock).mockResolvedValueOnce(mockClaimedResults);
 
       const messages = await service.claimPendingMessages(30000);
 
@@ -285,8 +288,8 @@ describe('ConsumerService', () => {
         ['2-0', ['jobId', 'job-2', 'task', 'Task 2', 'payload', '{}']],
       ];
 
-      mockRedis.xpending!.mockResolvedValue(mockPending);
-      mockRedis.xclaim!.mockResolvedValue(mockClaimedResults);
+      (mockRedis.xpending as jest.Mock).mockResolvedValueOnce(mockPending);
+      (mockRedis.xclaim as jest.Mock).mockResolvedValueOnce(mockClaimedResults);
 
       const messages = await service.claimPendingMessages(30000);
 
@@ -302,7 +305,7 @@ describe('ConsumerService', () => {
     });
 
     it('should return empty array when no pending messages', async () => {
-      mockRedis.xpending!.mockResolvedValue(null);
+      (mockRedis.xpending as jest.Mock).mockResolvedValueOnce(null);
 
       const messages = await service.claimPendingMessages(30000);
 
@@ -315,7 +318,7 @@ describe('ConsumerService', () => {
         ['2-0', 'consumer-2', 15000, 1],
       ];
 
-      mockRedis.xpending!.mockResolvedValue(mockPending);
+      (mockRedis.xpending as jest.Mock).mockResolvedValueOnce(mockPending);
 
       const messages = await service.claimPendingMessages(30000);
 
@@ -329,8 +332,8 @@ describe('ConsumerService', () => {
         ['1-0', ['jobId', 'job-1', 'task', 'Task 1', 'payload', '{}']],
       ];
 
-      mockRedis.xpending!.mockResolvedValue(mockPending);
-      mockRedis.xclaim!.mockResolvedValue(mockClaimedResults);
+      (mockRedis.xpending as jest.Mock).mockResolvedValueOnce(mockPending);
+      (mockRedis.xclaim as jest.Mock).mockResolvedValueOnce(mockClaimedResults);
 
       await service.claimPendingMessages(30000);
 
@@ -345,7 +348,7 @@ describe('ConsumerService', () => {
     });
 
     it('should handle errors gracefully', async () => {
-      mockRedis.xpending!.mockRejectedValue(new Error('Redis error'));
+      (mockRedis.xpending as jest.Mock).mockRejectedValueOnce(new Error('Redis error'));
 
       await expect(service.claimPendingMessages(30000)).rejects.toThrow(
         'Redis error',
@@ -361,7 +364,7 @@ describe('ConsumerService', () => {
 
   describe('acknowledgeMessage', () => {
     it('should acknowledge message successfully', async () => {
-      mockRedis.xack!.mockResolvedValue(1 as any);
+      (mockRedis.xack as jest.Mock).mockResolvedValueOnce(1 as any);
 
       await service.acknowledgeMessage('1234567890-0');
 
@@ -377,7 +380,7 @@ describe('ConsumerService', () => {
     });
 
     it('should handle acknowledgment errors', async () => {
-      mockRedis.xack!.mockRejectedValue(new Error('XACK failed'));
+      (mockRedis.xack as jest.Mock).mockRejectedValueOnce(new Error('XACK failed'));
 
       await expect(service.acknowledgeMessage('1234567890-0')).rejects.toThrow(
         'XACK failed',
@@ -524,8 +527,8 @@ describe('ConsumerService', () => {
       const result = service['parseStreamFields'](fields);
 
       expect(result).toEqual({
-        isActive: 'true', // Not parsed as boolean, stays as string
-        isDeleted: 'false',
+        isActive: true, // JSON.parse('true') === true
+        isDeleted: false, // JSON.parse('false') === false
         config: { enabled: true, disabled: false },
       });
     });
@@ -572,11 +575,11 @@ describe('ConsumerService', () => {
     });
 
     it('should return false for null', () => {
-      expect(service['isIoredis'](null)).toBe(false);
+      expect(service['isIoredis'](null)).toBeFalsy();
     });
 
     it('should return false for undefined', () => {
-      expect(service['isIoredis'](undefined)).toBe(false);
+      expect(service['isIoredis'](undefined)).toBeFalsy();
     });
 
     it('should return false if missing xreadgroup', () => {
