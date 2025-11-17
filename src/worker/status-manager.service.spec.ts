@@ -75,7 +75,7 @@ describe('StatusManagerService', () => {
   });
 
   describe('markCompleted', () => {
-    it('should update job status to COMPLETED', async () => {
+    it('should update job status to COMPLETED without result', async () => {
       const completedAt = new Date();
       (prismaService.job.update as jest.Mock).mockResolvedValue({});
 
@@ -85,6 +85,7 @@ describe('StatusManagerService', () => {
         where: { id: 'job-123' },
         data: {
           status: JobStatus.COMPLETED,
+          result: undefined,
           completedAt,
           updatedAt: expect.any(Date),
         },
@@ -92,6 +93,24 @@ describe('StatusManagerService', () => {
       expect(logger.debug).toHaveBeenCalledWith('Job marked as completed', {
         jobId: 'job-123',
         completedAt,
+      });
+    });
+
+    it('should update job status to COMPLETED with result', async () => {
+      const completedAt = new Date();
+      const result = 'Here is the response from the AI model...';
+      (prismaService.job.update as jest.Mock).mockResolvedValue({});
+
+      await service.markCompleted('job-123', completedAt, result);
+
+      expect(prismaService.job.update).toHaveBeenCalledWith({
+        where: { id: 'job-123' },
+        data: {
+          status: JobStatus.COMPLETED,
+          result: 'Here is the response from the AI model...',
+          completedAt,
+          updatedAt: expect.any(Date),
+        },
       });
     });
 

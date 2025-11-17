@@ -7,6 +7,7 @@ import { StatusManagerService } from './status-manager.service';
 import { WorkerLoggerService } from './worker-logger.service';
 import { DatabaseModule } from '../config/database.module';
 import { RedisModule } from '../config/redis.module';
+import { ProvidersModule } from '../providers/providers.module';
 
 /**
  * Worker Module
@@ -14,7 +15,7 @@ import { RedisModule } from '../config/redis.module';
  * Redis Streams job worker that processes jobs from the queue
  */
 @Module({
-  imports: [DatabaseModule, RedisModule],
+  imports: [DatabaseModule, RedisModule, ProvidersModule],
   providers: [
     WorkerService,
     ConsumerService,

@@ -41,12 +41,17 @@ export class StatusManagerService {
   /**
    * Mark job as completed
    */
-  async markCompleted(jobId: string, completedAt: Date): Promise<void> {
+  async markCompleted(
+    jobId: string,
+    completedAt: Date,
+    result?: string,
+  ): Promise<void> {
     try {
       await this.prisma.job.update({
         where: { id: jobId },
         data: {
           status: JobStatus.COMPLETED,
+          result,
           completedAt,
           updatedAt: new Date(),
         },
