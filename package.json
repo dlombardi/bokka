@@ -1,0 +1,45 @@
+{
+  "name": "bokka",
+  "version": "0.1.0",
+  "description": "Background job processing system with AI-powered features",
+  "private": true,
+  "scripts": {
+    "dev": "NODE_ENV=development bun run src/main.ts",
+    "start": "NODE_ENV=production bun run src/main.ts",
+    "build": "bun build src/main.ts --outdir dist --target node",
+    "prisma:generate": "prisma generate",
+    "prisma:migrate": "prisma migrate dev",
+    "prisma:migrate:prod": "prisma migrate deploy",
+    "prisma:studio": "prisma studio",
+    "docker:up": "docker compose up -d",
+    "docker:down": "docker compose down",
+    "docker:logs": "docker compose logs -f",
+    "format": "prettier --write \"src/**/*.ts\"",
+    "lint": "eslint \"{src,apps,libs,test}/**/*.ts\""
+  },
+  "devDependencies": {
+    "@nestjs/cli": "^11.0.10",
+    "@nestjs/schematics": "^11.0.9",
+    "@nestjs/testing": "^11.1.9",
+    "@types/bun": "latest",
+    "@types/ioredis": "^5.0.0",
+    "@types/node": "^24.10.1",
+    "dotenv": "^17.2.3"
+  },
+  "peerDependencies": {
+    "typescript": "^5"
+  },
+  "dependencies": {
+    "@nestjs/common": "^11.1.9",
+    "@nestjs/config": "^4.0.2",
+    "@nestjs/core": "^11.1.9",
+    "@nestjs/platform-express": "^11.1.9",
+    "@prisma/client": "^6.19.0",
+    "@upstash/redis": "^1.35.6",
+    "ioredis": "^5.8.2",
+    "openai": "^6.9.0",
+    "prisma": "^6.19.0",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.2"
+  }
+}

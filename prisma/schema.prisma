@@ -1,0 +1,26 @@
+// Prisma schema for Bokka
+// Configured for optimal performance with Neon/managed Postgres
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+  // Connection pooling configuration for Neon
+  // Neon recommends using connection pooling for serverless environments
+  directUrl = env("DIRECT_DATABASE_URL")
+}
+
+// Example model - replace with your actual schema
+model Job {
+  id        String   @id @default(cuid())
+  name      String
+  status    String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([status])
+  @@index([createdAt])
+}
