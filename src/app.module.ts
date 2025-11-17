@@ -6,10 +6,17 @@ import { PoliciesModule } from './policies/policies.module';
 import { ProvidersModule } from './providers/providers.module';
 import { DatabaseModule } from './config/database.module';
 import { RedisModule } from './config/redis.module';
+import { AuthModule } from './auth/auth.module';
+import { HealthModule } from './health/health.module';
 
 /**
  * Root application module
  * Imports all feature modules and configuration
+ *
+ * Security:
+ * - AuthModule provides global API key authentication
+ * - All routes require valid API keys except those marked with @Public()
+ * - Health check endpoints are public for monitoring
  */
 @Module({
   imports: [
@@ -25,6 +32,12 @@ import { RedisModule } from './config/redis.module';
     // Infrastructure modules
     DatabaseModule,
     RedisModule,
+
+    // Authentication (global guard applied)
+    AuthModule,
+
+    // Health checks (public endpoints)
+    HealthModule,
 
     // Feature modules
     JobsModule,

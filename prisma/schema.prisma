@@ -9,8 +9,6 @@ generator client {
 datasource db {
   provider = "postgresql"
   url      = env("DATABASE_URL")
-  // Neon connection pooling support
-  directUrl = env("DIRECT_DATABASE_URL")
 }
 
 // ============================================================================
@@ -81,9 +79,56 @@ model Tenant {
 
   // Relationships
   jobs             Job[]
+  apiKeys          ApiKey[]
 
   @@index([isActive]) // Fast filtering of active tenants
   @@map("tenants")
+}
+
+// ============================================================================
+// API KEYS - Authentication for API access
+// ============================================================================
+
+model ApiKey {
+  id          String   @id @default(cuid())
+
+  // Multi-tenancy relationship
+  tenantId    String   @map("tenant_id")
+  tenant      Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  // Key storage (SHA-256 hash only, never plaintext)
+  // Format: SHA-256 hash of the plaintext key (64 hex characters)
+  keyHash     String   @unique @map("key_hash") @db.Char(64)
+
+  // Key metadata
+  name        String?  @db.VarChar(255) // Optional human-readable name
+  description String?  @db.Text         // Optional description for this key
+
+  // Key lifecycle
+  isActive    Boolean  @default(true) @map("is_active")  // For soft revocation
+  lastUsedAt  DateTime? @map("last_used_at")              // Track last usage for audit
+
+  // Audit fields
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  // ========================================================================
+  // INDEXES - For fast lookup and security
+  // ========================================================================
+
+  // Primary query pattern: Validate API key (lookup by hash)
+  // This is the most critical index - must be extremely fast
+  // @unique on keyHash already creates an index, but explicit for documentation
+  @@index([keyHash], name: "idx_apikey_hash")
+
+  // Secondary query: Find all keys for a tenant
+  @@index([tenantId, isActive], name: "idx_apikey_tenant_active")
+
+  // Audit query: Find recently used or created keys
+  @@index([lastUsedAt(sort: Desc)], name: "idx_apikey_last_used")
+  @@index([createdAt(sort: Desc)], name: "idx_apikey_created")
+
+  @@map("api_keys")
 }
 
 // ============================================================================

@@ -1,11 +1,40 @@
 import { PrismaClient, ModelProvider } from '@prisma/client';
+import { createHash, randomBytes } from 'crypto';
 
 const prisma = new PrismaClient();
+
+/**
+ * Generate an API key for seeding
+ * This is a simplified version of the ApiKeyService logic
+ */
+function generateApiKey(): { plainKey: string; keyHash: string } {
+  const KEY_PREFIX = 'bokka_';
+  const KEY_BYTES_LENGTH = 32;
+
+  // Generate cryptographically secure random bytes
+  const randomBuffer = randomBytes(KEY_BYTES_LENGTH);
+
+  // Convert to base64url (URL-safe, no padding)
+  const base64url = randomBuffer
+    .toString('base64')
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=/g, '');
+
+  // Create the full API key with prefix
+  const plainKey = `${KEY_PREFIX}${base64url}`;
+
+  // Generate SHA-256 hash of the plaintext key
+  const keyHash = createHash('sha256').update(plainKey).digest('hex');
+
+  return { plainKey, keyHash };
+}
 
 /**
  * Seed script for Bokka job processing system
  * Creates:
  * - One test tenant with budget configuration
+ * - Test API key for the tenant
  * - OpenAI price book entries with current pricing (as of 2024)
  */
 async function main() {
@@ -36,7 +65,31 @@ async function main() {
   console.log(`   Reset at: ${tenant.spendResetAt.toISOString()}`);
 
   // ============================================================================
-  // 2. Create OpenAI Price Book Entries
+  // 2. Create Test API Key
+  // ============================================================================
+  console.log('\n🔑 Creating test API key...');
+
+  const { plainKey, keyHash } = generateApiKey();
+
+  const apiKey = await prisma.apiKey.upsert({
+    where: { keyHash },
+    update: {},
+    create: {
+      tenantId: tenant.id,
+      keyHash,
+      name: 'Test Development Key',
+      description: 'Auto-generated key for local development and testing',
+      isActive: true,
+    },
+  });
+
+  console.log(`✅ Created API key: ${apiKey.name} (${apiKey.id})`);
+  console.log(`   Tenant: ${tenant.name}`);
+  console.log(`   Created: ${apiKey.createdAt.toISOString()}`);
+  console.log(`   Status: ${apiKey.isActive ? 'Active ✅' : 'Inactive ❌'}`);
+
+  // ============================================================================
+  // 3. Create OpenAI Price Book Entries
   // ============================================================================
   console.log('\n💰 Creating OpenAI price book entries...');
 
@@ -162,22 +215,41 @@ async function main() {
   console.log(`\n✨ Seed completed! Created ${createdCount} price book entries.`);
 
   // ============================================================================
-  // 3. Summary
+  // 4. Summary
   // ============================================================================
   console.log('\n📊 Database Summary:');
   const tenantCount = await prisma.tenant.count();
+  const apiKeyCount = await prisma.apiKey.count();
   const priceBookCount = await prisma.priceBookEntry.count();
 
   console.log(`   Tenants: ${tenantCount}`);
+  console.log(`   API Keys: ${apiKeyCount}`);
   console.log(`   Price Book Entries: ${priceBookCount}`);
   console.log(`   Jobs: 0 (ready to create)`);
   console.log(`   Job Attempts: 0 (ready to track)`);
 
-  console.log('\n🎉 Seed script finished successfully!');
+  // ============================================================================
+  // 5. Display API Key (IMPORTANT!)
+  // ============================================================================
+  console.log('\n═══════════════════════════════════════════════════════════════');
+  console.log('🔑 TEST API KEY - SAVE THIS FOR DEVELOPMENT');
+  console.log('═══════════════════════════════════════════════════════════════\n');
+  console.log(`API Key: ${plainKey}`);
+  console.log(`Tenant:  ${tenant.name} (${tenant.id})\n`);
+  console.log('Add this header to all API requests:');
+  console.log(`  Authorization: Bearer ${plainKey}\n`);
+  console.log('Example:');
+  console.log(`  curl -H "Authorization: Bearer ${plainKey}" \\`);
+  console.log('       http://localhost:3000/jobs\n');
+  console.log('═══════════════════════════════════════════════════════════════\n');
+
+  console.log('🎉 Seed script finished successfully!');
   console.log('\nNext steps:');
-  console.log('  1. Create a job: POST /jobs with tenant_id="test-tenant-1"');
-  console.log('  2. Start workers: bun run src/workers/workers.service.ts');
-  console.log('  3. Monitor costs: Query job_attempts for cost tracking');
+  console.log('  1. Start the server: bun run dev');
+  console.log('  2. Test health check: curl http://localhost:3000/health');
+  console.log('  3. Create a job: POST /jobs with the API key above');
+  console.log('  4. Start workers: bun run src/workers/workers.service.ts');
+  console.log('  5. Monitor costs: Query job_attempts for cost tracking');
 }
 
 main()
