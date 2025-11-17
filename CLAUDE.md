@@ -4,108 +4,48 @@ globs: "*.ts, *.tsx, *.html, *.css, *.js, *.jsx, package.json"
 alwaysApply: false
 ---
 
-Default to using Bun instead of Node.js.
+Default to using pnpm as the package manager with Node.js/NestJS.
 
-- Use `bun <file>` instead of `node <file>` or `ts-node <file>`
-- Use `bun test` instead of `jest` or `vitest`
-- Use `bun build <file.html|file.ts|file.css>` instead of `webpack` or `esbuild`
-- Use `bun install` instead of `npm install` or `yarn install` or `pnpm install`
-- Use `bun run <script>` instead of `npm run <script>` or `yarn run <script>` or `pnpm run <script>`
-- Bun automatically loads .env, so don't use dotenv.
+- Use `pnpm install` instead of `npm install`, `yarn install`, or `bun install`
+- Use `pnpm run <script>` or `pnpm <script>` instead of `npm run <script>`
+- Use `pnpm add <package>` to add dependencies
+- Use `pnpm add -D <package>` to add dev dependencies
+- Use `nest start --watch` for development with hot reload
+- Use `jest` for testing (configured via NestJS)
 
 ## APIs
 
-- `Bun.serve()` supports WebSockets, HTTPS, and routes. Don't use `express`.
-- `bun:sqlite` for SQLite. Don't use `better-sqlite3`.
-- `Bun.redis` for Redis. Don't use `ioredis`.
-- `Bun.sql` for Postgres. Don't use `pg` or `postgres.js`.
-- `WebSocket` is built-in. Don't use `ws`.
-- Prefer `Bun.file` over `node:fs`'s readFile/writeFile
-- Bun.$`ls` instead of execa.
+- Using NestJS framework with Express platform
+- Prisma for PostgreSQL database access
+- ioredis for Redis (local) / @upstash/redis for production
+- OpenAI SDK for AI features
+- Zod for request validation
 
 ## Testing
 
-Use `bun test` to run tests.
+Use Jest for testing (via NestJS).
 
-```ts#index.test.ts
-import { test, expect } from "bun:test";
+```bash
+pnpm test          # Run all tests
+pnpm test:watch    # Run tests in watch mode
+pnpm test:cov      # Run tests with coverage
+```
 
-test("hello world", () => {
-  expect(1).toBe(1);
+```ts#example.spec.ts
+import { Test, TestingModule } from '@nestjs/testing';
+
+describe('ExampleService', () => {
+  it('should be defined', () => {
+    expect(true).toBe(true);
+  });
 });
 ```
 
-## Frontend
+## Development
 
-Use HTML imports with `Bun.serve()`. Don't use `vite`. HTML imports fully support React, CSS, Tailwind.
-
-Server:
-
-```ts#index.ts
-import index from "./index.html"
-
-Bun.serve({
-  routes: {
-    "/": index,
-    "/api/users/:id": {
-      GET: (req) => {
-        return new Response(JSON.stringify({ id: req.params.id }));
-      },
-    },
-  },
-  // optional websocket support
-  websocket: {
-    open: (ws) => {
-      ws.send("Hello, world!");
-    },
-    message: (ws, message) => {
-      ws.send(message);
-    },
-    close: (ws) => {
-      // handle close
-    }
-  },
-  development: {
-    hmr: true,
-    console: true,
-  }
-})
+```bash
+pnpm dev           # Start development server with hot reload
+pnpm build         # Build for production
+pnpm start         # Start production server
+pnpm prisma:studio # Open Prisma Studio
 ```
-
-HTML files can import .tsx, .jsx or .js files directly and Bun's bundler will transpile & bundle automatically. `<link>` tags can point to stylesheets and Bun's CSS bundler will bundle.
-
-```html#index.html
-<html>
-  <body>
-    <h1>Hello, world!</h1>
-    <script type="module" src="./frontend.tsx"></script>
-  </body>
-</html>
-```
-
-With the following `frontend.tsx`:
-
-```tsx#frontend.tsx
-import React from "react";
-
-// import .css files directly and it works
-import './index.css';
-
-import { createRoot } from "react-dom/client";
-
-const root = createRoot(document.body);
-
-export default function Frontend() {
-  return <h1>Hello, world!</h1>;
-}
-
-root.render(<Frontend />);
-```
-
-Then, run index.ts
-
-```sh
-bun --hot ./index.ts
-```
-
-For more information, read the Bun API docs in `node_modules/bun-types/docs/**.md`.
