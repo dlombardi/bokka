@@ -154,9 +154,7 @@ describe('WorkerService', () => {
 
       jest.advanceTimersByTime(100);
       await Promise.resolve();
-
-      // Wait for async processing
-      await new Promise((resolve) => setTimeout(resolve, 10));
+      await Promise.resolve();
 
       expect(jobProcessor.process).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -174,9 +172,7 @@ describe('WorkerService', () => {
 
       jest.advanceTimersByTime(100);
       await Promise.resolve();
-
-      // Wait for async processing
-      await new Promise((resolve) => setTimeout(resolve, 10));
+      await Promise.resolve();
 
       expect(consumerService.acknowledgeMessage).toHaveBeenCalledWith(
         mockStreamMessage.id,
@@ -189,9 +185,7 @@ describe('WorkerService', () => {
 
       jest.advanceTimersByTime(100);
       await Promise.resolve();
-
-      // Wait for async processing
-      await new Promise((resolve) => setTimeout(resolve, 10));
+      await Promise.resolve();
 
       expect(consumerService.acknowledgeMessage).not.toHaveBeenCalled();
       expect(logger.error).toHaveBeenCalledWith(
@@ -217,9 +211,7 @@ describe('WorkerService', () => {
 
       jest.advanceTimersByTime(100);
       await Promise.resolve();
-
-      // Wait for async processing
-      await new Promise((resolve) => setTimeout(resolve, 10));
+      await Promise.resolve();
 
       expect(jobProcessor.process).toHaveBeenCalledTimes(3);
     });
@@ -233,20 +225,23 @@ describe('WorkerService', () => {
         message: { jobId: `job-${i + 1}`, tenantId: 'tenant-123', task: `Task ${i + 1}`, priority: 0, enqueuedAt: new Date().toISOString() },
       }));
 
-      consumerService.claimMessages.mockResolvedValue(messages);
+      // Mock claimMessages to only return what's requested (respecting batchSize)
+      consumerService.claimMessages.mockImplementation((count: number) => {
+        return Promise.resolve(messages.slice(0, count));
+      });
 
-      // Make processing slow to test concurrency
-      jobProcessor.process.mockImplementation(
-        () =>
-          new Promise((resolve) => {
-            setTimeout(() => resolve(mockJobResult), 500);
-          }),
+      // Make processing slow to test concurrency - return pending promise
+      jobProcessor.process.mockReturnValue(
+        new Promise(() => {
+          // Never resolves during test to keep jobs in-flight
+        }),
       );
 
       jest.advanceTimersByTime(100);
       await Promise.resolve();
+      await Promise.resolve();
 
-      // Check that we respect concurrency
+      // Check that we respect concurrency (should only claim 2 based on maxConcurrentJobs)
       expect(service['inFlightJobs'].size).toBeLessThanOrEqual(2);
     });
 
@@ -279,9 +274,7 @@ describe('WorkerService', () => {
 
       jest.advanceTimersByTime(100);
       await Promise.resolve();
-
-      // Wait for async processing
-      await new Promise((resolve) => setTimeout(resolve, 10));
+      await Promise.resolve();
 
       expect(logger.warn).toHaveBeenCalledWith(
         'Claimed pending messages from failed consumers',
@@ -422,10 +415,11 @@ describe('WorkerService', () => {
 
       await Promise.all([shutdown1, shutdown2]);
 
-      expect(logger.log).toHaveBeenCalledWith('Starting graceful shutdown');
-      expect(logger.log).toHaveBeenCalledTimes(
-        expect.any(Number),
+      // Should only log shutdown once
+      const shutdownCalls = (logger.log as jest.Mock).mock.calls.filter(
+        (call) => call[0] === 'Starting graceful shutdown',
       );
+      expect(shutdownCalls).toHaveLength(1);
 
       exitSpy.mockRestore();
     });
@@ -487,8 +481,10 @@ describe('WorkerService', () => {
       const afterTime = Date.now();
 
       // Extract timestamp from correlation ID format: consumerId-timestamp-random
+      // consumerId might contain dashes, so split and find the timestamp (13 digits)
       const parts = correlationId.split('-');
-      const timestamp = parseInt(parts[1]!, 10);
+      const timestampPart = parts.find((part) => /^\d{13}$/.test(part));
+      const timestamp = timestampPart ? parseInt(timestampPart, 10) : NaN;
 
       expect(timestamp).toBeGreaterThanOrEqual(beforeTime);
       expect(timestamp).toBeLessThanOrEqual(afterTime);
@@ -503,14 +499,14 @@ describe('WorkerService', () => {
 
     it('should track in-flight jobs', async () => {
       consumerService.claimMessages.mockResolvedValue([mockStreamMessage]);
-      jobProcessor.process.mockImplementation(
-        () =>
-          new Promise((resolve) => {
-            setTimeout(() => resolve(mockJobResult), 100);
-          }),
+      jobProcessor.process.mockReturnValue(
+        new Promise(() => {
+          // Never resolves to keep job in-flight
+        }),
       );
 
       jest.advanceTimersByTime(100);
+      await Promise.resolve();
       await Promise.resolve();
 
       // Job should be in-flight immediately
@@ -524,9 +520,8 @@ describe('WorkerService', () => {
 
       jest.advanceTimersByTime(100);
       await Promise.resolve();
-
-      // Wait for processing to complete
-      await new Promise((resolve) => setTimeout(resolve, 10));
+      await Promise.resolve();
+      await Promise.resolve();
 
       expect(service['inFlightJobs'].has(mockStreamMessage.id)).toBe(false);
     });
@@ -537,9 +532,7 @@ describe('WorkerService', () => {
 
       jest.advanceTimersByTime(100);
       await Promise.resolve();
-
-      // Wait for processing to complete
-      await new Promise((resolve) => setTimeout(resolve, 10));
+      await Promise.resolve();
 
       expect(service['inFlightJobs'].has(mockStreamMessage.id)).toBe(false);
     });
@@ -554,9 +547,8 @@ describe('WorkerService', () => {
 
       jest.advanceTimersByTime(100);
       await Promise.resolve();
-
-      // Wait for processing
-      await new Promise((resolve) => setTimeout(resolve, 10));
+      await Promise.resolve();
+      await Promise.resolve();
 
       expect(logger.log).toHaveBeenCalledWith(
         'Job completed successfully',
