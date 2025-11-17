@@ -1,9 +1,8 @@
-import "dotenv/config";
 import { defineConfig, env } from "prisma/config";
 
 /**
  * Prisma configuration
- * Loads environment variables from .env files
+ * Note: Bun automatically loads .env files, so we don't need dotenv/config
  */
 export default defineConfig({
   schema: "prisma/schema.prisma",
